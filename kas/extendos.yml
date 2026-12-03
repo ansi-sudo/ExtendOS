@@ -20,3 +20,9 @@ repos:
     path: .
     layers:
       meta-extendos:
+
+local_conf_header:
+  extendosd-local: |
+    include conf/extendosd-local.conf
+  extendos-host: |
+    include conf/extendos-host.conf

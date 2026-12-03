@@ -22,14 +22,11 @@ python () {
         d.setVarFlag('do_compile', 'noexec', '1')
 }
 
-do_install() {
+do_install:append() {
     if [ "${EXTENDOSD_LOCAL}" = "1" ]; then
         install -d ${D}${bindir}
-        install -m 0755 ${UNPACKDIR}/$(basename ${EXTENDOSD_LOCAL_PATH}) ${D}${bindir}/extendosd
+        install -m 0755 ${UNPACKDIR}${EXTENDOSD_LOCAL_PATH} ${D}${bindir}/extendosd
     fi
-}
-
-do_install:append() {
     install -d ${D}${systemd_system_unitdir}
     install -m 0644 ${UNPACKDIR}/extendosd.service ${D}${systemd_system_unitdir}/extendosd.service
 }

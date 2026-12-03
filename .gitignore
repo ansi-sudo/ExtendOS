@@ -2,4 +2,10 @@
 /sources/
 /ccache/
 /.kas/
-/.zed/
+/out/
+
+/.env
+
+/tools/bin/
+
+/.zed/*

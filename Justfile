@@ -1,55 +1,54 @@
-downloads := env_var_or_default('EXTENDOS_DOWNLOADS', '/mnt/c/Users/Admin/Downloads')
-image := "extendos-dev-image"
-local_conf := "build/conf/extendosd-local.conf"
+set shell := ["bash", "-euo", "pipefail", "-c"]
 
-build mode="github":
-  @if [ "{{mode}}" = "local" ]; then \
-    LOCAL_BIN=""; \
-    for p in \
-      "/home/tom/.cache/extendosd-target/aarch64-unknown-linux-musl/release/extendosd" \
-      "target/aarch64-unknown-linux-musl/release/extendosd" \
-      "../target/aarch64-unknown-linux-musl/release/extendosd" \
-      "/home/tom/extendosd/target/aarch64-unknown-linux-musl/release/extendosd"; do \
-      if [ -f "$p" ]; then \
-        LOCAL_BIN="$(realpath "$p")"; \
-        break; \
-      fi; \
-    done; \
-    if [ -z "$LOCAL_BIN" ]; then \
-      echo "Error: Local binary not found at /home/tom/.cache/extendosd-target/aarch64-unknown-linux-musl/release/extendosd or other search paths."; \
-      echo "Please verify the binary exists."; \
-      exit 1; \
-    fi; \
-    echo "Using local binary directly from $LOCAL_BIN"; \
-    mkdir -p "$(dirname "{{local_conf}}")"; \
-    echo "EXTENDOSD_LOCAL_PATH = \"$LOCAL_BIN\"" > "{{local_conf}}"; \
-    export KAS_CONTAINER_ARGS="-v /home/tom/.cache:/home/tom/.cache"; \
-  elif [ "{{mode}}" = "github" ]; then \
-    echo "Using GitHub source for extendosd"; \
-    rm -f "{{local_conf}}"; \
-  else \
-    echo "Unknown mode '{{mode}}'. Choose 'github' or 'local'."; \
-    exit 1; \
-  fi
-  kas-container build kas/extendos.yml
-  just copy
+# Paths and settings come from .env (see .env.example) via tools/env.sh.
+env := "source tools/env.sh"
 
-build-github:
-  @just build github
+default:
+  @just --list
 
-build-local:
-  @just build local
+# One-time host setup: checks deps, fetches flasher, installs udev rule (native Linux)
+setup:
+  tools/setup.sh
 
-copy:
-  cp -L build/tmp/deploy/images/superbird/{{image}}-superbird-flashthing.zip {{downloads}}/
-  @echo "copied to {{downloads}}"
+# Show resolved paths and settings
+paths:
+  @{{env}}; for v in EXTENDOS_IMAGE EXTENDOS_KAS_FILE EXTENDOS_BUILD_DIR EXTENDOS_CCACHE_DIR \
+    DL_DIR SSTATE_DIR EXTENDOSD_DIR EXTENDOSD_TARGET_DIR EXTENDOS_OUT_DIR EXTENDOS_ZIP FLASHTHING_VERSION; do \
+    printf '%-22s %s\n' "$v" "${!v:-(default: inside build dir)}"; done
 
-shell:
-  export KAS_CONTAINER_ARGS="-v /home/tom/.cache:/home/tom/.cache"; \
-  kas-container shell kas/extendos.yml
+# Build the app, build the image with it, and flash the Car Thing
+ship: image flash
 
+# Build app + image only (no device needed)
+all: image
+
+# Cross-compile extendosd for the Car Thing
+app:
+  {{env}}; cd "$EXTENDOSD_DIR" && CARGO_TARGET_DIR="$EXTENDOSD_TARGET_DIR" \
+    cargo build --release --target aarch64-unknown-linux-musl
+
+# Build the OS image with the locally built extendosd
+image: app
+  tools/kas.sh build local
+
+# Build the OS image with extendosd from GitHub (pinned SRCREV)
+image-github:
+  tools/kas.sh build github
+
+# Flash the last built image (device in burn mode: hold 1+4 while plugging in)
 flash:
-  flashthing-cli build/tmp/deploy/images/superbird/{{image}}-superbird-flashthing.zip
+  tools/flash.sh
 
+# Copy the flashable zip somewhere, e.g. just copy /mnt/c/Users/me/Downloads
+copy dest:
+  {{env}}; cp -L "$EXTENDOS_ZIP" "{{dest}}"/
+
+# Shell inside the kas build container
+shell:
+  tools/kas.sh shell
+
+# Delete the build dir (sstate/downloads too, unless DL_DIR/SSTATE_DIR are elsewhere)
+[confirm("Delete the whole build directory?")]
 clean-build:
-  rm -rf build
+  {{env}}; [ -f "$EXTENDOS_BUILD_DIR/conf/local.conf" ] || { echo "not a build dir: $EXTENDOS_BUILD_DIR" >&2; exit 1; }; \
+    rm -rf -- "$EXTENDOS_BUILD_DIR"
